@@ -195,8 +195,22 @@ async function dono() {
   }
   async function time() {
     await load();
-    $("#lista").innerHTML = equipe.filter(f => f.status === "aprovado").map(f => `<div class="li">${img(f.foto)}<div><b>${esc(f.nome)}</b><br><small>${esc(lojas[f.loja_id])} · ${f.ativo ? "ativo" : "desativado"}</small></div><div><button class="g" data-t="${f.id}" data-a="${f.ativo}">${f.ativo ? "Desativar" : "Reativar"}</button></div></div>`).join("") || "<p>Nenhum funcionário aprovado ainda.</p>";
+    $("#lista").innerHTML = equipe.filter(f => f.status === "aprovado").map(f => `<div class="li">${img(f.foto)}<div><b>${esc(f.nome)}</b><br><small>${esc(lojas[f.loja_id])} · ${f.ativo ? "ativo" : "desativado"}</small></div><div><button data-h="${f.id}">Histórico</button><button class="g" data-t="${f.id}" data-a="${f.ativo}">${f.ativo ? "Desativar" : "Reativar"}</button></div></div>`).join("") || "<p>Nenhum funcionário aprovado ainda.</p>";
+    $("#lista").querySelectorAll("[data-h]").forEach(b => b.onclick = () => hist(b.dataset.h));
     $("#lista").querySelectorAll("[data-t]").forEach(b => b.onclick = () => mudar(b.dataset.t, { ativo: b.dataset.a !== "true" }));
+  }
+  async function hist(id) {
+    const f = equipe.find(x => String(x.id) === String(id));
+    $("#lista").innerHTML = "Carregando…";
+    const r = await c.from("registros").select("id,loja_id,tipo,foto,criado_em,confirmado_em").eq("funcionario_id", id).order("criado_em", { ascending: false }).limit(1000);
+    const voltar = `<button class="g" id="hv" style="width:100%;margin-bottom:10px">← Voltar para a equipe</button>`;
+    if (r.error) { $("#lista").innerHTML = voltar + `<p class="err">Erro ao ler registros: ${esc(r.error.message)}</p>`; $("#hv").onclick = time; return; }
+    const dias = new Map();
+    (r.data || []).forEach(g => { const d = new Date(g.criado_em).toLocaleDateString("pt-BR"); if (!dias.has(d)) dias.set(d, []); dias.get(d).push(g); });
+    const hm = d => new Date(d).toLocaleTimeString("pt-BR", { timeStyle: "short" });
+    $("#lista").innerHTML = voltar + `<h3 style="margin:4px 0 2px">${esc(f ? f.nome : "Funcionário")}</h3><p class="sub">${(r.data || []).length} registro(s) no total</p>` +
+      ([...dias].map(([d, arr]) => `<h4 style="margin:14px 0 6px;color:#94a3b8">${esc(d)}</h4>` + arr.slice().reverse().map(g => `<div class="li">${img(g.foto)}<div><b>${esc(TIPOS[g.tipo] || g.tipo)}</b> · ${hm(g.criado_em)}<br><small>${esc(lojas[g.loja_id] || "")}${g.confirmado_em ? " · ✅ confirmado" : ""}</small></div></div>`).join("")).join("") || "<p>Nenhum registro deste funcionário.</p>");
+    $("#hv").onclick = time;
   }
   async function novo() {
     const eu = vivo;
