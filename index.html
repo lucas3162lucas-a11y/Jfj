@@ -71,8 +71,8 @@ function login(msg) {
 }
 async function rota() {
   const s = (await c.auth.getSession()).data.session; if (!s) return home();
-  const p = (await c.from("perfis").select("papel").maybeSingle()).data;
-  if (!p || p.papel !== "dono") { await c.auth.signOut(); return login("Esta conta não é de dono."); }
+  const x = await c.rpc("eh_dono");
+  if (x.error || x.data !== true) { await c.auth.signOut(); return login(x.error ? "Erro: " + x.error.message : "Esta conta não é de dono."); }
   dono();
 }
 
