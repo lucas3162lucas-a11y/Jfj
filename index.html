@@ -171,9 +171,10 @@ async function dono() {
   $("#out").onclick = () => c.auth.signOut().then(() => location.reload());
   $("#nt").onclick = () => Notification.requestPermission();
   const lojas = Object.fromEntries(((await c.from("lojas").select()).data || []).map(l => [l.id, l.nome]));
-  let nomes = {}, equipe = [], aba = "r";
+  let nomes = {}, equipe = [], aba = "r", loadErr = null;
   const load = async () => {
     const r = await c.from("funcionarios").select("id,nome,ativo,status,loja_id,foto,criado_em").order("criado_em", { ascending: false });
+    loadErr = r.error ? r.error.message : null;
     equipe = r.data || []; nomes = Object.fromEntries(equipe.map(f => [f.id, f.nome]));
     const n = equipe.filter(f => f.status === "pendente").length; $("#t-a").textContent = "Aprovar" + (n ? ` (${n})` : "");
   };
@@ -195,6 +196,7 @@ async function dono() {
   }
   async function time() {
     await load();
+    if (loadErr) { $("#lista").innerHTML = `<p class="err">Erro ao ler funcionários: ${esc(loadErr)}</p>`; return; }
     $("#lista").innerHTML = equipe.filter(f => f.status === "aprovado").map(f => `<div class="li">${img(f.foto)}<div><b>${esc(f.nome)}</b><br><small>${esc(lojas[f.loja_id])} · ${f.ativo ? "ativo" : "desativado"}</small></div><div><button data-h="${f.id}">Histórico</button><button class="g" data-t="${f.id}" data-a="${f.ativo}">${f.ativo ? "Desativar" : "Reativar"}</button></div></div>`).join("") || "<p>Nenhum funcionário aprovado ainda.</p>";
     $("#lista").querySelectorAll("[data-h]").forEach(b => b.onclick = () => hist(b.dataset.h));
     $("#lista").querySelectorAll("[data-t]").forEach(b => b.onclick = () => mudar(b.dataset.t, { ativo: b.dataset.a !== "true" }));
