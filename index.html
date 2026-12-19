@@ -78,8 +78,9 @@ async function rota() {
 
 /* ================= FUNCIONÁRIO (só facial) ================= */
 async function funcionario() {
-  const lojas = (await c.from("lojas").select("id,nome")).data || [];
-  if (!lojas.length) return home("Nenhuma loja cadastrada. Fale com o dono.");
+  const q = await c.from("lojas").select("id,nome"), lojas = q.data || [];
+  if (q.error) return home("Erro ao ler as lojas: " + q.error.message);
+  if (!lojas.length) return home("Nenhuma loja encontrada pelo app (o banco bloqueou a leitura ou a tabela está vazia).");
   let id = +localStorage.getItem("loja"); if (!lojas.find(l => l.id === id)) id = lojas.length === 1 ? lojas[0].id : 0;
   if (id) return kiosk(id);
   app.innerHTML = `<div class="box"><h1>Qual é a sua loja?</h1><p class="sub">&nbsp;</p>${lojas.map(l => `<button class="g" data-l="${l.id}" style="width:100%;margin:6px 0">🏪 ${esc(l.nome)}</button>`).join("")}<button id="vo" style="width:100%;margin-top:8px">Voltar</button></div>`;
