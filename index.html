@@ -167,7 +167,7 @@ async function kiosk(lojaId) {
 async function dono() {
   stopCam();
   app.innerHTML = `<div class="o"><header><b>📸 Ponto Facial</b><span><button class="g" id="nt">Avisos</button><button class="g" id="out">Sair</button></span></header>
-  <nav><button id="t-r">Registros</button><button class="g" id="t-a">Aprovar</button><button class="g" id="t-e">Equipe</button></nav><div id="lista">Carregando…</div></div>`;
+  <nav><button id="t-r">Registros</button><button class="g" id="t-a">Aprovar</button><button class="g" id="t-e">Equipe</button><button class="g" id="t-n">+ Novo</button></nav><div id="lista">Carregando…</div></div>`;
   $("#out").onclick = () => c.auth.signOut().then(() => location.reload());
   $("#nt").onclick = () => Notification.requestPermission();
   const lojas = Object.fromEntries(((await c.from("lojas").select()).data || []).map(l => [l.id, l.nome]));
@@ -177,12 +177,13 @@ async function dono() {
     equipe = r.data || []; nomes = Object.fromEntries(equipe.map(f => [f.id, f.nome]));
     const n = equipe.filter(f => f.status === "pendente").length; $("#t-a").textContent = "Aprovar" + (n ? ` (${n})` : "");
   };
-  const mostrar = a => { aba = a; ["r", "a", "e"].forEach(k => $("#t-" + k).className = k === a ? "" : "g"); ({ r: regs, a: aprov, e: time })[a](); };
-  ["r", "a", "e"].forEach(k => $("#t-" + k).onclick = () => mostrar(k));
+  const mostrar = a => { stopCam(); aba = a; ["r", "a", "e", "n"].forEach(k => $("#t-" + k).className = k === a ? "" : "g"); ({ r: regs, a: aprov, e: time, n: novo })[a](); };
+  ["r", "a", "e", "n"].forEach(k => $("#t-" + k).onclick = () => mostrar(k));
   const mudar = async (id, patch) => { const x = await c.from("funcionarios").update(patch).eq("id", id).select("id"); if (x.error || !x.data.length) alert(x.error?.message || "Sem permissão. Rode o arquivo supabase-migracao.sql no Supabase."); mostrar(aba); };
 
   async function regs() {
     await load(); const r = await c.from("registros").select("id,loja_id,funcionario_id,tipo,foto,criado_em,confirmado_em").order("criado_em", { ascending: false }).limit(100);
+    if (r.error) { $("#lista").innerHTML = `<p class="err">Erro ao ler registros: ${esc(r.error.message)}</p>`; return; }
     $("#lista").innerHTML = (r.data || []).map(g => `<div class="li">${img(g.foto)}<div><b>${esc(nomes[g.funcionario_id] || "?")}</b><br>${esc(TIPOS[g.tipo])}<br><small>${esc(lojas[g.loja_id])} · ${hora(g.criado_em)}</small></div><div>${g.confirmado_em ? `<small>✅ ${hora(g.confirmado_em)}</small>` : `<button data-c="${g.id}">Confirmar</button>`}</div></div>`).join("") || "<p>Nenhum registro ainda.</p>";
     $("#lista").querySelectorAll("[data-c]").forEach(b => b.onclick = async () => { b.disabled = true; const x = await c.rpc("confirmar_registro", { rid: b.dataset.c }); if (x.error) alert(x.error.message); regs(); });
   }
@@ -196,6 +197,48 @@ async function dono() {
     await load();
     $("#lista").innerHTML = equipe.filter(f => f.status === "aprovado").map(f => `<div class="li">${img(f.foto)}<div><b>${esc(f.nome)}</b><br><small>${esc(lojas[f.loja_id])} · ${f.ativo ? "ativo" : "desativado"}</small></div><div><button class="g" data-t="${f.id}" data-a="${f.ativo}">${f.ativo ? "Desativar" : "Reativar"}</button></div></div>`).join("") || "<p>Nenhum funcionário aprovado ainda.</p>";
     $("#lista").querySelectorAll("[data-t]").forEach(b => b.onclick = () => mudar(b.dataset.t, { ativo: b.dataset.a !== "true" }));
+  }
+  async function novo() {
+    const eu = vivo;
+    const ops = Object.entries(lojas).map(([id, n]) => `<option value="${esc(id)}">${esc(n)}</option>`).join("");
+    $("#lista").innerHTML = `<select id="lj" style="width:100%;padding:14px;margin:6px 0;border-radius:12px;border:1px solid #334155;background:#0b1220;color:#fff;font-size:16px">${ops}</select>
+    <input id="nm" placeholder="Nome completo do funcionário" maxlength="80">
+    <label style="font-size:13px;color:#94a3b8;display:flex;gap:8px;align-items:flex-start;margin:6px 0"><input id="lg" type="checkbox" style="width:auto;margin-top:3px">O funcionário autorizou o uso do rosto para controle de ponto (LGPD).</label>
+    <video id="v" playsinline muted autoplay></video><div class="st" id="st">Carregando reconhecimento facial…</div>
+    <button id="ok" style="width:100%" disabled>Capturar rosto e cadastrar</button>`;
+    const st = t => { if (eu === vivo) $("#st").textContent = t; };
+    const M = "https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.13/model/";
+    try {
+      modelos ??= Promise.all([faceapi.nets.tinyFaceDetector.loadFromUri(M), faceapi.nets.faceLandmark68Net.loadFromUri(M), faceapi.nets.faceRecognitionNet.loadFromUri(M)]);
+      await modelos; if (eu !== vivo) return;
+      let sm;
+      try { sm = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: 640, height: 480 } }); }
+      catch (e) { return st("Permita o uso da câmera."); }
+      if (eu !== vivo) return sm.getTracks().forEach(t => t.stop());
+      cam = sm; const v = $("#v"); v.srcObject = sm;
+      await v.play().catch(() => {});
+      if (v.readyState < 2) await new Promise(z => v.onloadeddata = z);
+      if (eu !== vivo) return;
+      const opt = new faceapi.TinyFaceDetectorOptions({ inputSize: 224, scoreThreshold: .5 });
+      const ler = () => faceapi.detectSingleFace(v, opt).withFaceLandmarks().withFaceDescriptor();
+      const foto = () => { const k = document.createElement("canvas"); k.width = 160; k.height = 120; k.getContext("2d").drawImage(v, 0, 0, 160, 120); return k.toDataURL("image/jpeg", .6); };
+      st("Câmera pronta. Preencha o nome e toque em cadastrar.");
+      const ok = $("#ok"); ok.disabled = false;
+      ok.onclick = async () => {
+        const nome = $("#nm").value.trim();
+        if (nome.length < 2) return st("Digite o nome completo.");
+        if (!$("#lg").checked) return st("Marque a autorização para continuar.");
+        ok.disabled = true; st("Olhe para a câmera e fique parado…");
+        const ds = []; for (let i = 0; i < 20 && ds.length < 3; i++) { const r = await ler(); if (eu !== vivo) return; if (r) ds.push(r.descriptor); await espera(400); }
+        if (ds.length < 3) { st("Não consegui ver o rosto. Tente de novo."); ok.disabled = false; return; }
+        const media = Array.from(ds[0]).map((_, i) => (ds[0][i] + ds[1][i] + ds[2][i]) / 3);
+        const x = await c.rpc("cadastrar_funcionario_dono", { p_loja: +$("#lj").value, p_nome: nome, p_desc: media, p_foto: foto() });
+        if (eu !== vivo) return;
+        if (x.error) { st("Erro: " + x.error.message); ok.disabled = false; return; }
+        st("✅ " + nome + " cadastrado e aprovado!"); $("#nm").value = ""; $("#lg").checked = false;
+        await load(); setTimeout(() => { ok.disabled = false; }, 2500);
+      };
+    } catch (e) { st("Erro: " + (e.message || e)); }
   }
   const aviso = async (t, b) => {
     navigator.vibrate && navigator.vibrate(250);
